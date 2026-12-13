@@ -1,10 +1,13 @@
-import { Typography } from 'antd'
+import PageHeader from '@/components/PageHeader'
 import EventsSection from '@/features/events/EventsSection'
 
 function EventsPage() {
   return (
     <>
-      <Typography.Title level={2}>Перечень мероприятий</Typography.Title>
+      <PageHeader
+        title="Мероприятия"
+        description="Реестр мероприятий общественных палат с поиском и фильтрами."
+      />
       <EventsSection />
     </>
   )

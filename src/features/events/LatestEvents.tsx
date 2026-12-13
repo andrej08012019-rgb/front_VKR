@@ -20,8 +20,9 @@ function LatestEvents() {
                   width: 56,
                   padding: '6px 0',
                   textAlign: 'center',
-                  borderRadius: 6,
-                  background: '#eaf0f7',
+                  borderRadius: 2,
+                  border: '1px solid #d6e0ec',
+                  background: '#eef2f6',
                   color: BLUE,
                   lineHeight: 1.2,
                   flexShrink: 0,
@@ -33,6 +34,7 @@ function LatestEvents() {
               <div>
                 <Typography.Text strong>{event.title}</Typography.Text>
                 <div style={{ marginTop: 4 }}>
+                  <Tag color="blue">{event.eventKind}</Tag>
                   <Tag>{event.chamber}</Tag>
                 </div>
               </div>

@@ -38,7 +38,8 @@ export async function generateQuarterlyReport(p: ReportParams): Promise<Blob> {
 }
 
 export function reportFileName(p: ReportParams) {
-  return `report-${p.year}-q${p.quarter}.docx`
+  const chamber = (p.chamber ?? '').replace(/[^\p{L}\p{N}]+/gu, '_')
+  return `report-${chamber}-${p.year}-q${p.quarter}.docx`
 }
 
 export function saveBlob(blob: Blob, fileName: string) {

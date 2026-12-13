@@ -1,0 +1,92 @@
+import { useMemo, useState } from 'react'
+import { Button, Input, Segmented, Space, Table, Typography } from 'antd'
+import type { TableColumnsType } from 'antd'
+import { DownloadOutlined } from '@ant-design/icons'
+
+export type LogLevel = 'info' | 'success' | 'warning' | 'error'
+
+export interface LogEntry {
+  key: number
+  dateTime: string // DD.MM.YYYY HH:mm:ss
+  level: LogLevel // нужен для фильтров над таблицей, в таблице не показывается
+  message: string
+}
+
+type LevelFilter = 'all' | 'success' | 'warning' | 'error'
+
+const columns: TableColumnsType<LogEntry> = [
+  { title: 'Дата и время', dataIndex: 'dateTime', width: 170 },
+  { title: 'Сообщение', dataIndex: 'message' },
+]
+
+function downloadLog(entries: LogEntry[]) {
+  const text = entries.map((e) => `[${e.dateTime}] ${e.message}`).join('\n')
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'parser-log.txt'
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+function RunLog({ entries, height = 320 }: { entries: LogEntry[]; height?: number }) {
+  const [level, setLevel] = useState<LevelFilter>('all')
+  const [search, setSearch] = useState('')
+
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return entries.filter((e) => {
+      if (level !== 'all' && e.level !== level) return false
+      if (q && !e.message.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [entries, level, search])
+
+  const count = (l: LogLevel) => entries.filter((e) => e.level === l).length
+
+  return (
+    <Space orientation="vertical" size="small" style={{ width: '100%' }}>
+      <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
+        <Space wrap>
+          <Segmented<LevelFilter>
+            value={level}
+            onChange={setLevel}
+            options={[
+              { value: 'all', label: 'Все' },
+              { value: 'success', label: `Успешно (${count('success')})` },
+              { value: 'warning', label: `Предупреждения (${count('warning')})` },
+              { value: 'error', label: `Ошибки (${count('error')})` },
+            ]}
+          />
+          <Input.Search
+            allowClear
+            placeholder="Поиск по сообщению"
+            style={{ width: 260 }}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </Space>
+        <Button
+          icon={<DownloadOutlined />}
+          disabled={entries.length === 0}
+          onClick={() => downloadLog(shown)}
+        >
+          Скачать .txt
+        </Button>
+      </Space>
+      <Typography.Text type="secondary">
+        Показано: {shown.length} из {entries.length}
+      </Typography.Text>
+      <Table<LogEntry>
+        rowKey="key"
+        size="small"
+        columns={columns}
+        dataSource={shown}
+        pagination={false}
+        scroll={{ y: height }}
+      />
+    </Space>
+  )
+}
+
+export default RunLog

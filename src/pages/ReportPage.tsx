@@ -1,10 +1,13 @@
-import { Typography } from 'antd'
+import PageHeader from '@/components/PageHeader'
 import ReportForm from '@/features/report/ReportForm'
 
 function ReportPage() {
   return (
     <>
-      <Typography.Title level={2}>Формирование отчёта</Typography.Title>
+      <PageHeader
+        title="Формирование отчёта"
+        description="Выберите тип отчёта и период, затем проверьте документ перед скачиванием."
+      />
       <ReportForm />
     </>
   )

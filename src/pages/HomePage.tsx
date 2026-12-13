@@ -11,10 +11,10 @@ import {
 import dayjs from 'dayjs'
 import LatestEvents from '@/features/events/LatestEvents'
 import { EVENTS } from '@/features/events/mock'
-import { BLUE, NAVY } from '@/theme'
+import { BLUE, GOLD, GOLD_LIGHT, GRID_BG, NAVY } from '@/theme'
 
 const MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
-const CHAMBER_COLORS = [BLUE, '#2a7f62', '#b7791f', '#7a4fa0']
+const CHAMBER_COLORS = [BLUE, '#2a6f5c', GOLD, '#5b6b7f']
 
 function StatCard({
   title,
@@ -33,8 +33,9 @@ function StatCard({
         style={{
           width: 52,
           height: 52,
-          borderRadius: 8,
-          background: `${color}1a`,
+          borderRadius: 2,
+          border: `1px solid ${color}40`,
+          background: `${color}14`,
           color,
           fontSize: 24,
           display: 'flex',
@@ -76,40 +77,28 @@ function HomePage() {
       {/* Приветственный блок */}
       <div
         style={{
-          position: 'relative',
-          overflow: 'hidden',
           padding: '36px 40px',
-          borderRadius: 8,
+          borderLeft: `4px solid ${GOLD_LIGHT}`,
           color: '#fff',
-          background: `linear-gradient(135deg, ${NAVY} 0%, ${BLUE} 100%)`,
+          background: NAVY,
+          backgroundImage: GRID_BG,
         }}
       >
         <div
           style={{
-            position: 'absolute',
-            right: -60,
-            top: -80,
-            width: 280,
-            height: 280,
-            borderRadius: '50%',
-            background: 'rgba(255,255,255,0.06)',
+            color: GOLD_LIGHT,
+            fontSize: 12,
+            letterSpacing: 1.5,
+            textTransform: 'uppercase',
+            marginBottom: 10,
           }}
-        />
-        <div
-          style={{
-            position: 'absolute',
-            right: 120,
-            bottom: -110,
-            width: 200,
-            height: 200,
-            borderRadius: '50%',
-            background: 'rgba(255,255,255,0.05)',
-          }}
-        />
-        <Typography.Title level={2} style={{ color: '#fff', margin: 0 }}>
+        >
+          Информационная система
+        </div>
+        <Typography.Title level={2} style={{ color: '#fff', margin: 0, maxWidth: 760 }}>
           Медиаактивность общественных палат Тюменской области
         </Typography.Title>
-        <Typography.Paragraph style={{ color: 'rgba(255,255,255,0.8)', margin: '12px 0 24px' }}>
+        <Typography.Paragraph style={{ color: 'rgba(255,255,255,0.78)', margin: '12px 0 24px' }}>
           Мероприятия, показатели и отчёты по палатам в одном месте
         </Typography.Paragraph>
         <Space wrap>
@@ -132,13 +121,13 @@ function HomePage() {
           <StatCard title="Всего мероприятий" value={EVENTS.length} icon={<CalendarOutlined />} color={BLUE} />
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <StatCard title={`За ${year} год`} value={thisYear} icon={<ThunderboltOutlined />} color="#2a7f62" />
+          <StatCard title={`За ${year} год`} value={thisYear} icon={<ThunderboltOutlined />} color="#2a6f5c" />
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <StatCard title="За последние 30 дней" value={lastMonth} icon={<ClockCircleOutlined />} color="#b7791f" />
+          <StatCard title="За последние 30 дней" value={lastMonth} icon={<ClockCircleOutlined />} color={GOLD} />
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <StatCard title="Палат" value={byChamber.length} icon={<TeamOutlined />} color="#7a4fa0" />
+          <StatCard title="Палат" value={byChamber.length} icon={<TeamOutlined />} color="#5b6b7f" />
         </Col>
       </Row>
 
@@ -189,7 +178,7 @@ function HomePage() {
                     maxWidth: 44,
                     height: n ? Math.max(6, Math.round((n / maxMonth) * 100)) : 3,
                     background: n ? BLUE : '#e1e6ec',
-                    borderRadius: '4px 4px 0 0',
+                    borderRadius: '2px 2px 0 0',
                   }}
                 />
               </div>

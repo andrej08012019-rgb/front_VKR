@@ -7,6 +7,7 @@ import dayjs from 'dayjs'
 import 'dayjs/locale/ru'
 import './index.css'
 import App from './App.tsx'
+import { AuthProvider } from './features/auth/AuthProvider'
 import { theme } from './theme'
 
 dayjs.locale('ru')
@@ -15,7 +16,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ConfigProvider locale={ruRU} theme={theme}>
       <BrowserRouter>
-        <App />
+        <AuthProvider>
+          <App />
+        </AuthProvider>
       </BrowserRouter>
     </ConfigProvider>
   </StrictMode>,
