@@ -69,5 +69,19 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   if (response.status === 204) return undefined as T
-  return (await response.json()) as T
+  return unwrap((await response.json()) as unknown) as T
+}
+
+// Бэк оборачивает успешные ответы в { items: <данные>, error: null }.
+// Снимаем обёртку здесь, чтобы остальной код работал с самими данными.
+function unwrap(data: unknown): unknown {
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const obj = data as Record<string, unknown>
+    const keys = Object.keys(obj)
+    if (keys.length === 2 && 'items' in obj && 'error' in obj) {
+      if (typeof obj.error === 'string' && obj.error) throw new ApiError(200, obj.error)
+      return obj.items
+    }
+  }
+  return data
 }

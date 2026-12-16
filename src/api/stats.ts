@@ -8,4 +8,15 @@ export interface Stats {
   byMonth: number[] // 12 чисел, январь первым
 }
 
-export const getStats = () => request<Stats>('/api/stats')
+// Если бэк не прислал часть полей, подставляем нули, а не роняем главную страницу
+export const getStats = async (): Promise<Stats> => {
+  const raw = await request<Partial<Stats>>('/api/stats')
+  return {
+    total: raw.total ?? 0,
+    thisYear: raw.thisYear ?? 0,
+    lastMonth: raw.lastMonth ?? 0,
+    byChamber: Array.isArray(raw.byChamber) ? raw.byChamber : [],
+    byMonth:
+      Array.isArray(raw.byMonth) && raw.byMonth.length === 12 ? raw.byMonth : Array(12).fill(0),
+  }
+}
