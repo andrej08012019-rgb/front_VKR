@@ -68,7 +68,7 @@ function HomePage() {
   const stats = data ?? NO_STATS
 
   const byChamber: [string, number][] = stats.byChamber.map((b) => [
-    nameOf('chambers', b.chamber),
+    nameOf('chambers', b.id),
     b.count,
   ])
   const byMonth = stats.byMonth
