@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Modal, Typography, message } from 'antd'
+import { getMe, login as apiLogin, logout as apiLogout } from '@/api/auth'
+import { ApiError, setUnauthorizedHandler } from '@/api/client'
 import { AuthContext } from './AuthContext'
 
 // Через сколько бездействия сеанс завершается
@@ -8,24 +10,11 @@ const IDLE_TIMEOUT_MS = 15 * 60 * 1000
 // За сколько до конца показывать предупреждение
 const WARNING_MS = 60 * 1000
 
-const STORAGE_KEY = 'auth_user'
 const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'] as const
 
-// ВРЕМЕННО: учётные данные для разработки. Заменить запросом к бэкенду
-// (например, POST /api/auth/login), иначе пароль виден в коде страницы.
-const DEMO_LOGIN = 'admin'
-const DEMO_PASSWORD = 'admin123'
-
-function readStoredUser(): string | null {
-  try {
-    return sessionStorage.getItem(STORAGE_KEY)
-  } catch {
-    return null
-  }
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<string | null>(readStoredUser)
+  const [user, setUser] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
   const [expired, setExpired] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
 
@@ -36,29 +25,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     warningShown.current = false
     setSecondsLeft(null)
     setUser(null)
-    try {
-      sessionStorage.removeItem(STORAGE_KEY)
-    } catch {
-      /* хранилище недоступно, сеанс и так сброшен в памяти */
+  }, [])
+
+  // После перезагрузки страницы узнаём у сервера, жива ли сессия
+  useEffect(() => {
+    let cancelled = false
+    getMe()
+      .then((res) => {
+        if (!cancelled) setUser(res.user)
+      })
+      .catch(() => {
+        /* не вошёл или сервер недоступен: остаёмся гостем */
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
     }
   }, [])
 
-  const login = useCallback((l: string, p: string) => {
-    if (l.trim() !== DEMO_LOGIN || p !== DEMO_PASSWORD) return false
-    lastActivity.current = Date.now()
-    setExpired(false)
-    setUser(DEMO_LOGIN)
+  // 401 на любом запросе значит, что сессия на сервере закончилась
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setExpired(true)
+      clearSession()
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [clearSession])
+
+  const login = useCallback(async (l: string, p: string) => {
     try {
-      sessionStorage.setItem(STORAGE_KEY, DEMO_LOGIN)
-    } catch {
-      /* без хранилища сеанс не переживёт перезагрузку страницы */
+      const res = await apiLogin(l.trim(), p)
+      lastActivity.current = Date.now()
+      setExpired(false)
+      setUser(res.user)
+      return true
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return false
+      throw e
     }
-    return true
   }, [])
 
   const logout = useCallback(() => {
     setExpired(false)
     clearSession()
+    apiLogout().catch(() => {
+      /* локальный сеанс уже закрыт */
+    })
   }, [clearSession])
 
   const keepAlive = () => {
@@ -84,6 +98,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (idle >= IDLE_TIMEOUT_MS) {
         setExpired(true)
         clearSession()
+        apiLogout().catch(() => {
+          /* сервер мог уже закрыть сессию */
+        })
         message.warning('Сеанс завершён из-за бездействия')
       } else if (idle >= IDLE_TIMEOUT_MS - WARNING_MS) {
         warningShown.current = true
@@ -97,7 +114,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [user, clearSession])
 
-  const value = useMemo(() => ({ user, expired, login, logout }), [user, expired, login, logout])
+  const value = useMemo(
+    () => ({ user, loading, expired, login, logout }),
+    [user, loading, expired, login, logout],
+  )
 
   return (
     <AuthContext.Provider value={value}>

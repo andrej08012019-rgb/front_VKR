@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Alert, Button, Col, Form, Grid, Input, Row, Typography } from 'antd'
 import { BankOutlined, LockOutlined, UserOutlined } from '@ant-design/icons'
 import { useAuth } from '@/features/auth/AuthContext'
-import { GOLD_LIGHT, GRID_BG, NAVY } from '@/theme'
+import { NAVY } from '@/theme'
 
 interface LoginValues {
   login: string
@@ -16,24 +16,34 @@ const HAIRLINE = 'rgba(255,255,255,0.18)'
 function LoginPage() {
   const { user, expired, login } = useAuth()
   const [failed, setFailed] = useState(false)
+  const [serverError, setServerError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
   const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
   const from = (useLocation().state as { from?: string } | null)?.from ?? '/admin'
 
   if (user) return <Navigate to={from} replace />
 
-  const handleFinish = (values: LoginValues) => {
-    if (login(values.login, values.password)) {
-      navigate(from, { replace: true })
-    } else {
-      setFailed(true)
+  const handleFinish = async (values: LoginValues) => {
+    setSubmitting(true)
+    setServerError(null)
+    try {
+      if (await login(values.login, values.password)) {
+        navigate(from, { replace: true })
+      } else {
+        setFailed(true)
+      }
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : 'Не удалось выполнить вход')
+    } finally {
+      setSubmitting(false)
     }
   }
 
   return (
     <Row style={{ minHeight: '100vh', background: '#fff' }}>
       {/* Левая панель: назначение системы */}
-      <Col xs={0} md={10} lg={11} style={{ background: NAVY, backgroundImage: GRID_BG }}>
+      <Col xs={0} md={10} lg={11} style={{ background: NAVY }}>
         <div
           style={{
             minHeight: '100vh',
@@ -50,7 +60,6 @@ function LoginPage() {
           </div>
 
           <div style={{ maxWidth: 460 }}>
-            <div style={{ width: 56, height: 3, background: GOLD_LIGHT, marginBottom: 24 }} />
             <Typography.Title
               level={1}
               style={{ color: '#fff', fontSize: 34, lineHeight: 1.25, margin: 0, fontWeight: 600 }}
@@ -102,13 +111,16 @@ function LoginPage() {
             Доступ предоставляется сотрудникам аппарата. Введите учётные данные.
           </Typography.Paragraph>
 
-          {expired && !failed && (
+          {expired && !failed && !serverError && (
             <Alert
               type="warning"
               showIcon
               style={{ marginBottom: 20 }}
               title="Сеанс завершён из-за бездействия. Войдите снова."
             />
+          )}
+          {serverError && (
+            <Alert type="error" showIcon style={{ marginBottom: 20 }} title={serverError} />
           )}
           {failed && (
             <Alert
@@ -124,7 +136,10 @@ function LoginPage() {
             size="large"
             requiredMark={false}
             onFinish={handleFinish}
-            onChange={() => setFailed(false)}
+            onChange={() => {
+              setFailed(false)
+              setServerError(null)
+            }}
           >
             <Form.Item
               name="login"
@@ -140,7 +155,7 @@ function LoginPage() {
             >
               <Input.Password prefix={<LockOutlined />} autoComplete="current-password" />
             </Form.Item>
-            <Button type="primary" htmlType="submit" block style={{ marginTop: 8 }}>
+            <Button type="primary" htmlType="submit" block loading={submitting} style={{ marginTop: 8 }}>
               Войти
             </Button>
           </Form>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, Input, Segmented, Space, Table, Typography } from 'antd'
+import { Button, Input, Segmented, Space, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { DownloadOutlined } from '@ant-design/icons'
 
@@ -7,20 +7,37 @@ export type LogLevel = 'info' | 'success' | 'warning' | 'error'
 
 export interface LogEntry {
   key: number
-  dateTime: string // DD.MM.YYYY HH:mm:ss
-  level: LogLevel // нужен для фильтров над таблицей, в таблице не показывается
+  time: string // HH:mm:ss
+  level: LogLevel
+  source: string
   message: string
+}
+
+const LEVEL_VIEW: Record<LogLevel, { color: string; label: string }> = {
+  info: { color: 'default', label: 'Инфо' },
+  success: { color: 'success', label: 'Успешно' },
+  warning: { color: 'warning', label: 'Предупреждение' },
+  error: { color: 'error', label: 'Ошибка' },
 }
 
 type LevelFilter = 'all' | 'success' | 'warning' | 'error'
 
 const columns: TableColumnsType<LogEntry> = [
-  { title: 'Дата и время', dataIndex: 'dateTime', width: 170 },
+  { title: 'Время', dataIndex: 'time', width: 90 },
+  {
+    title: 'Уровень',
+    dataIndex: 'level',
+    width: 150,
+    render: (l: LogLevel) => <Tag color={LEVEL_VIEW[l].color}>{LEVEL_VIEW[l].label}</Tag>,
+  },
+  { title: 'Источник', dataIndex: 'source', width: 230, ellipsis: true },
   { title: 'Сообщение', dataIndex: 'message' },
 ]
 
 function downloadLog(entries: LogEntry[]) {
-  const text = entries.map((e) => `[${e.dateTime}] ${e.message}`).join('\n')
+  const text = entries
+    .map((e) => `[${e.time}] [${LEVEL_VIEW[e.level].label}] ${e.source}: ${e.message}`)
+    .join('\n')
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
   const a = document.createElement('a')
   a.href = url
@@ -37,7 +54,7 @@ function RunLog({ entries, height = 320 }: { entries: LogEntry[]; height?: numbe
     const q = search.trim().toLowerCase()
     return entries.filter((e) => {
       if (level !== 'all' && e.level !== level) return false
-      if (q && !e.message.toLowerCase().includes(q)) return false
+      if (q && !`${e.source} ${e.message}`.toLowerCase().includes(q)) return false
       return true
     })
   }, [entries, level, search])
@@ -60,7 +77,7 @@ function RunLog({ entries, height = 320 }: { entries: LogEntry[]; height?: numbe
           />
           <Input.Search
             allowClear
-            placeholder="Поиск по сообщению"
+            placeholder="Поиск по источнику и сообщению"
             style={{ width: 260 }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}

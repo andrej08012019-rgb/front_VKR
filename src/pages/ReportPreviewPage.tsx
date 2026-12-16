@@ -1,5 +1,5 @@
 import { Navigate, useLocation } from 'react-router-dom'
-import PageHeader from '@/components/PageHeader'
+import { Typography } from 'antd'
 import ReportPreview from '@/features/report/ReportPreview'
 import type { ReportParams } from '@/features/report/types'
 
@@ -11,7 +11,7 @@ function ReportPreviewPage() {
 
   return (
     <>
-      <PageHeader title="Предпросмотр отчёта" />
+      <Typography.Title level={2}>Предпросмотр отчёта</Typography.Title>
       <ReportPreview key={JSON.stringify(params)} params={params} />
     </>
   )

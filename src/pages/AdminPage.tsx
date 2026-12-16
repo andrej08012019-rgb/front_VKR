@@ -1,5 +1,4 @@
-import { Tabs } from 'antd'
-import PageHeader from '@/components/PageHeader'
+import { Tabs, Typography } from 'antd'
 import { DatabaseOutlined, RobotOutlined } from '@ant-design/icons'
 import AdminEventsTab from '@/features/admin/AdminEventsTab'
 import ParserTab from '@/features/admin/ParserTab'
@@ -7,10 +6,12 @@ import ParserTab from '@/features/admin/ParserTab'
 function AdminPage() {
   return (
     <>
-      <PageHeader
-        title="Администрирование"
-        description="Проверка и правка собранных данных, запуск сбора публикаций."
-      />
+      <Typography.Title level={2} style={{ marginBottom: 4 }}>
+        Администрирование
+      </Typography.Title>
+      <Typography.Paragraph type="secondary">
+        Проверка и правка собранных данных, запуск сбора публикаций.
+      </Typography.Paragraph>
       <Tabs
         items={[
           {

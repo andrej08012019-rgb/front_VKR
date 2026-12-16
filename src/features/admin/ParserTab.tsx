@@ -1,55 +1,63 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Key } from 'react'
 import {
+  Alert,
   Button,
   Card,
-  Checkbox,
   Col,
   DatePicker,
   Drawer,
   Empty,
   Form,
   InputNumber,
-  Modal,
   Progress,
+  Radio,
   Row,
   Space,
+  Switch,
   Table,
   Tag,
+  Tree,
   Typography,
 } from 'antd'
-import type { TableColumnsType } from 'antd'
+import type { TableColumnsType, TreeDataNode } from 'antd'
 import { PlayCircleOutlined, StopOutlined, SyncOutlined } from '@ant-design/icons'
 import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
 import RunLog from './RunLog'
 import type { LogEntry, LogLevel } from './RunLog'
-import { CHAMBERS } from '@/features/events/mock'
+import { PARSER_SOURCES, SOURCE_TYPES } from './parserSources'
+import type { ParserSource } from './parserSources'
 
-type ChamberStatus = 'pending' | 'running' | 'done' | 'error' | 'stopped'
+type RunMode = 'new' | 'refresh'
+type SourceStatus = 'pending' | 'running' | 'done' | 'error' | 'stopped'
 
 interface ParserParams {
   period: [Dayjs, Dayjs]
+  mode: RunMode
   retries: number
   timeoutSec: number
+  classify: boolean
 }
 
-interface ChamberRow {
-  chamber: string
-  status: ChamberStatus
+interface SourceRow {
+  source: ParserSource
+  status: SourceStatus
   found: number
+  message: string
 }
 
 interface HistoryItem {
   key: number
   startedAt: string
   period: string
-  chambersCount: number
+  sourcesCount: number
   found: number
   status: string
   logs: LogEntry[]
 }
 
-const STATUS_VIEW: Record<ChamberStatus, { color: string; label: string }> = {
+const STATUS_VIEW: Record<SourceStatus, { color: string; label: string }> = {
   pending: { color: 'default', label: 'Ожидает' },
   running: { color: 'processing', label: 'Идёт сбор' },
   done: { color: 'success', label: 'Готово' },
@@ -57,13 +65,22 @@ const STATUS_VIEW: Record<ChamberStatus, { color: string; label: string }> = {
   stopped: { color: 'warning', label: 'Остановлено' },
 }
 
-// Макет: имитация сбора. Эта палата «недоступна», чтобы показать обработку ошибки.
-const FAILING_CHAMBER = 'Общественная палата г. Тобольска'
-// Палата, по которой за период ничего не найдено
-const EMPTY_CHAMBER = 'Общественная палата г. Ишима'
+// Макет: имитация сбора. Источник с этим id «недоступен», чтобы показать обработку ошибки.
+const FAILING_SOURCE_ID = 7
+// Источник, по которому за период ничего не найдено
+const EMPTY_SOURCE_ID = 9
 const STEP_MS = 1100
 
-const stamp = () => dayjs().format('DD.MM.YYYY HH:mm:ss')
+const treeData: TreeDataNode[] = SOURCE_TYPES.map((type) => ({
+  key: `group-${type}`,
+  title: type,
+  children: PARSER_SOURCES.filter((s) => s.type === type).map((s) => ({
+    key: `src-${s.id}`,
+    title: s.owner,
+  })),
+}))
+
+const ALL_SOURCE_KEYS = PARSER_SOURCES.map((s) => `src-${s.id}`)
 
 function quarterRange(offset: number): [Dayjs, Dayjs] {
   const q = Math.floor(dayjs().month() / 3) + offset
@@ -77,11 +94,12 @@ const PERIOD_PRESETS = [
   { label: 'Прошлый квартал', value: quarterRange(-1) },
 ]
 
-const sampleLogs = (date: string, items: [LogLevel, string][]): LogEntry[] =>
-  items.map(([level, message], i) => ({
+const sampleLogs = (items: [LogLevel, string, string][]): LogEntry[] =>
+  items.map(([level, source, message], i) => ({
     key: i,
-    dateTime: `${date} 09:1${i}:0${i}`,
+    time: `09:1${i}:0${i}`,
     level,
+    source,
     message,
   }))
 
@@ -90,72 +108,37 @@ const INITIAL_HISTORY: HistoryItem[] = [
     key: 2,
     startedAt: '01.10.2026 09:12',
     period: '01.07.2026 – 30.09.2026',
-    chambersCount: 4,
+    sourcesCount: 9,
     found: 64,
     status: 'Успешно',
-    logs: sampleLogs('01.10.2026', [
-      ['info', 'Запуск парсера. Палат: 4'],
-      ['success', 'Общественная палата Тюменской области: найдено публикаций 12, новых 12'],
-      ['warning', 'Общественная палата г. Тюмени: пропущено дублей 2'],
-      ['info', 'Запуск завершён. Найдено: 64, ошибок: 0'],
+    logs: sampleLogs([
+      ['info', 'Система', 'Запуск парсера. Источников: 9'],
+      ['success', 'Общественная палата Тюменской области', 'Найдено публикаций: 12, новых: 12'],
+      ['warning', 'Тюменская правда', 'Пропущено дублей: 2'],
+      ['info', 'Система', 'Запуск завершён. Найдено: 64, ошибок: 0'],
     ]),
   },
   {
     key: 1,
     startedAt: '03.07.2026 10:40',
     period: '01.04.2026 – 30.06.2026',
-    chambersCount: 4,
+    sourcesCount: 8,
     found: 51,
     status: 'С ошибками',
-    logs: sampleLogs('03.07.2026', [
-      ['info', 'Запуск парсера. Палат: 4'],
-      ['error', 'Общественная палата г. Тобольска: ресурс недоступен, палата пропущена'],
-      ['warning', 'Общественная палата г. Ишима: публикации за указанный период не найдены'],
-      ['info', 'Запуск завершён. Найдено: 51, ошибок: 1'],
+    logs: sampleLogs([
+      ['info', 'Система', 'Запуск парсера. Источников: 8'],
+      ['error', 'Общественная палата г. Тобольска (ВКонтакте)', 'Ресурс недоступен, источник пропущен'],
+      ['warning', 'Общественная палата г. Ишима', 'Публикации за указанный период не найдены'],
+      ['info', 'Система', 'Запуск завершён. Найдено: 51, ошибок: 1'],
     ]),
   },
 ]
 
-const STORAGE_KEY = 'parser_params'
-
-interface StoredParams {
-  chambers: string[]
-  period?: [string, string]
-}
-
-function readStored(): StoredParams {
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY)
-    if (!raw) return { chambers: [] }
-    const data = JSON.parse(raw) as StoredParams
-    return {
-      chambers: Array.isArray(data.chambers) ? data.chambers.filter((c) => CHAMBERS.includes(c)) : [],
-      period: data.period,
-    }
-  } catch {
-    return { chambers: [] }
-  }
-}
-
-function writeStored(chambers: string[], period?: [Dayjs, Dayjs]) {
-  try {
-    const data: StoredParams = {
-      chambers,
-      period: period ? [period[0].format('YYYY-MM-DD'), period[1].format('YYYY-MM-DD')] : undefined,
-    }
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data))
-  } catch {
-    /* хранилище недоступно: параметры просто не запомнятся */
-  }
-}
-
 function ParserTab() {
   const [form] = Form.useForm<ParserParams>()
-  const [stored] = useState(readStored)
-  const [modal, modalHolder] = Modal.useModal()
-  const [selected, setSelected] = useState<string[]>(stored.chambers)
-  const [chambersError, setChambersError] = useState(false)
-  const [rows, setRows] = useState<ChamberRow[]>([])
+  const [checked, setChecked] = useState<Key[]>([])
+  const [sourcesError, setSourcesError] = useState(false)
+  const [rows, setRows] = useState<SourceRow[]>([])
   const [running, setRunning] = useState(false)
   const [history, setHistory] = useState<HistoryItem[]>(INITIAL_HISTORY)
   const [logs, setLogs] = useState<LogEntry[]>([])
@@ -169,38 +152,9 @@ function ParserTab() {
   // Останавливаем имитацию при уходе со страницы
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  // Запоминаем выбранные палаты, чтобы они не сбрасывались при переходе между вкладками
-  useEffect(() => {
-    writeStored(selected, form.getFieldValue('period'))
-  }, [selected, form])
+  const selectedSources = PARSER_SOURCES.filter((s) => checked.includes(`src-${s.id}`))
 
-  const confirmRun = (values: ParserParams) => {
-    if (selected.length === 0) {
-      setChambersError(true)
-      return
-    }
-    modal.confirm({
-      title: 'Запустить сбор публикаций?',
-      content: (
-        <div>
-          <div>
-            Период: {values.period[0].format('DD.MM.YYYY')} – {values.period[1].format('DD.MM.YYYY')}
-          </div>
-          <div style={{ marginTop: 8 }}>Палаты ({selected.length}):</div>
-          <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
-            {selected.map((c) => (
-              <li key={c}>{c}</li>
-            ))}
-          </ul>
-        </div>
-      ),
-      okText: 'Запустить',
-      cancelText: 'Отмена',
-      onOk: () => startRun(values),
-    })
-  }
-
-  const finishRun = (local: ChamberRow[], stopped: boolean, runLogs: LogEntry[]) => {
+  const finishRun = (local: SourceRow[], stopped: boolean, runLogs: LogEntry[]) => {
     window.clearTimeout(timer.current)
     setRunning(false)
     const hasErrors = local.some((r) => r.status === 'error')
@@ -209,7 +163,7 @@ function ParserTab() {
         key: Date.now(),
         startedAt: startedAt.current,
         period: periodLabel.current,
-        chambersCount: local.length,
+        sourcesCount: local.length,
         found: local.reduce((sum, r) => sum + r.found, 0),
         status: stopped ? 'Остановлен' : hasErrors ? 'С ошибками' : 'Успешно',
         logs: runLogs,
@@ -219,22 +173,23 @@ function ParserTab() {
   }
 
   const startRun = (values: ParserParams) => {
-    if (selected.length === 0) {
-      setChambersError(true)
+    if (selectedSources.length === 0) {
+      setSourcesError(true)
       return
     }
-    setChambersError(false)
+    setSourcesError(false)
 
-    const local: ChamberRow[] = selected.map((chamber) => ({
-      chamber,
+    const local: SourceRow[] = selectedSources.map((source) => ({
+      source,
       status: 'pending',
       found: 0,
+      message: '',
     }))
 
     // Журнал запуска: что нашли, что не нашли, какие были ошибки
     const runLogs: LogEntry[] = []
-    const push = (level: LogLevel, message: string) => {
-      runLogs.push({ key: runLogs.length, dateTime: stamp(), level, message })
+    const push = (level: LogLevel, source: string, message: string) => {
+      runLogs.push({ key: runLogs.length, time: dayjs().format('HH:mm:ss'), level, source, message })
       setLogs([...runLogs])
     }
 
@@ -245,55 +200,77 @@ function ParserTab() {
     setRunning(true)
     push(
       'info',
-      `Запуск парсера. Период: ${periodLabel.current}, палат: ${local.length}`,
+      'Система',
+      `Запуск парсера. Период: ${periodLabel.current}, источников: ${local.length}, режим: ${
+        values.mode === 'new' ? 'только новые' : 'обновление'
+      }`,
     )
 
     let i = 0
     const next = () => {
       if (stopRequested.current) {
         local.forEach((r) => {
-          if (r.status === 'pending' || r.status === 'running') r.status = 'stopped'
+          if (r.status === 'pending' || r.status === 'running') {
+            r.status = 'stopped'
+            r.message = 'Запуск остановлен пользователем'
+          }
         })
         setRows([...local])
-        push('warning', 'Запуск остановлен пользователем')
+        push('warning', 'Система', 'Запуск остановлен пользователем')
         finishRun(local, true, runLogs)
         return
       }
       if (i >= local.length) {
         const errors = local.filter((r) => r.status === 'error').length
         const found = local.reduce((sum, r) => sum + r.found, 0)
-        push('info', `Запуск завершён. Найдено: ${found}, ошибок: ${errors}`)
+        push('info', 'Система', `Запуск завершён. Найдено: ${found}, ошибок: ${errors}`)
         finishRun(local, false, runLogs)
         return
       }
 
       const row = local[i]
-      const name = row.chamber
+      const name = `${row.source.owner} (${row.source.type})`
       row.status = 'running'
       setRows([...local])
-      push('info', `${name}: начат сбор`)
+      push('info', name, `Начат сбор: ${row.source.url}`)
 
       timer.current = window.setTimeout(() => {
-        const n = CHAMBERS.indexOf(name) + 1
-        if (name === FAILING_CHAMBER) {
+        const id = row.source.id
+        if (id === FAILING_SOURCE_ID) {
           for (let attempt = 1; attempt <= values.retries; attempt++) {
             push(
               'warning',
-              `${name}: попытка ${attempt} из ${values.retries}, ресурс недоступен (таймаут ${values.timeoutSec} с)`,
+              name,
+              `Попытка ${attempt} из ${values.retries}: ресурс недоступен (таймаут ${values.timeoutSec} с)`,
             )
           }
-          push('error', `${name}: ресурс недоступен, палата пропущена`)
+          push('error', name, 'Ресурс недоступен, источник пропущен')
           row.status = 'error'
-        } else if (name === EMPTY_CHAMBER) {
-          push('warning', `${name}: публикации за указанный период не найдены`)
+          row.message = `Ресурс недоступен. Повторов выполнено: ${values.retries}`
+        } else if (id === EMPTY_SOURCE_ID) {
+          push('warning', name, 'Публикации за указанный период не найдены')
           row.status = 'done'
+          row.message = 'Публикаций не найдено'
         } else {
-          const found = 3 + ((n * 7) % 9)
-          const dups = n % 3
-          push('success', `${name}: найдено публикаций ${found}, новых ${found - dups}`)
-          if (dups > 0) push('warning', `${name}: пропущено дублей ${dups}`)
+          const found = 3 + ((id * 7) % 9)
+          const dups = id % 3
+          push(
+            'success',
+            name,
+            values.mode === 'new'
+              ? `Найдено публикаций: ${found}, новых: ${found - dups}`
+              : `Найдено публикаций: ${found}, обновлено записей: ${found}`,
+          )
+          if (values.mode === 'new' && dups > 0) push('warning', name, `Пропущено дублей: ${dups}`)
+          if (values.classify) {
+            push('info', name, `Классифицировано записей: ${found}`)
+            if (id % 4 === 0) {
+              push('warning', name, 'Не удалось определить тип мероприятия у 1 записи')
+            }
+          }
           row.status = 'done'
           row.found = found
+          row.message = values.classify ? 'Собрано и классифицировано' : 'Собрано'
         }
         setRows([...local])
         i += 1
@@ -311,13 +288,24 @@ function ParserTab() {
   const percent = rows.length ? Math.round((finished / rows.length) * 100) : 0
   const totalFound = rows.reduce((sum, r) => sum + r.found, 0)
 
-  const rowColumns: TableColumnsType<ChamberRow> = [
-    { title: 'Палата', dataIndex: 'chamber' },
+  const rowColumns: TableColumnsType<SourceRow> = [
+    {
+      title: 'Источник',
+      key: 'source',
+      render: (_, r) => (
+        <>
+          <div>{r.source.owner}</div>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {r.source.type}
+          </Typography.Text>
+        </>
+      ),
+    },
     {
       title: 'Статус',
       dataIndex: 'status',
       width: 140,
-      render: (s: ChamberStatus) => (
+      render: (s: SourceStatus) => (
         <Tag
           color={STATUS_VIEW[s].color}
           icon={s === 'running' ? <SyncOutlined spin /> : undefined}
@@ -327,12 +315,13 @@ function ParserTab() {
       ),
     },
     { title: 'Найдено', dataIndex: 'found', width: 90 },
+    { title: 'Комментарий', dataIndex: 'message', ellipsis: true },
   ]
 
   const historyColumns: TableColumnsType<HistoryItem> = [
     { title: 'Запуск', dataIndex: 'startedAt', width: 150 },
     { title: 'Период', dataIndex: 'period', width: 210 },
-    { title: 'Палат', dataIndex: 'chambersCount', width: 110 },
+    { title: 'Источников', dataIndex: 'sourcesCount', width: 110 },
     { title: 'Найдено', dataIndex: 'found', width: 90 },
     {
       title: 'Результат',
@@ -355,7 +344,12 @@ function ParserTab() {
 
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      {modalHolder}
+      <Alert
+        type="info"
+        showIcon
+        title="Макет: сбор имитируется на странице, подключение к парсеру на бэкенде будет добавлено позже."
+      />
+
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={10}>
           <Card title="Параметры запуска">
@@ -365,16 +359,13 @@ function ParserTab() {
               disabled={running}
               requiredMark={false}
               initialValues={{
-                period: stored.period
-                  ? [dayjs(stored.period[0]), dayjs(stored.period[1])]
-                  : quarterRange(0),
+                period: quarterRange(0),
+                mode: 'new',
                 retries: 3,
                 timeoutSec: 30,
+                classify: true,
               }}
-              onFinish={confirmRun}
-              onValuesChange={(changed, all) => {
-                if (changed.period) writeStored(selected, all.period)
-              }}
+              onFinish={startRun}
             >
               <Form.Item
                 name="period"
@@ -389,10 +380,10 @@ function ParserTab() {
               </Form.Item>
 
               <Form.Item
-                label="Общественные палаты"
+                label="Источники"
                 required
-                validateStatus={chambersError ? 'error' : undefined}
-                help={chambersError ? 'Выберите хотя бы одну палату' : undefined}
+                validateStatus={sourcesError ? 'error' : undefined}
+                help={sourcesError ? 'Выберите хотя бы один источник' : undefined}
               >
                 <div style={{ border: '1px solid #d0d7e0', borderRadius: 4, padding: 8 }}>
                   <Space style={{ marginBottom: 4 }} size={0}>
@@ -400,45 +391,54 @@ function ParserTab() {
                       type="link"
                       size="small"
                       onClick={() => {
-                        setSelected(CHAMBERS)
-                        setChambersError(false)
+                        setChecked(ALL_SOURCE_KEYS)
+                        setSourcesError(false)
                       }}
                     >
                       Выбрать все
                     </Button>
-                    <Button type="link" size="small" onClick={() => setSelected([])}>
+                    <Button type="link" size="small" onClick={() => setChecked([])}>
                       Снять выбор
                     </Button>
                   </Space>
-                  <Checkbox.Group
-                    value={selected}
-                    onChange={(v) => {
-                      setSelected(v as string[])
-                      setChambersError(false)
+                  <Tree
+                    checkable
+                    defaultExpandAll
+                    selectable={false}
+                    treeData={treeData}
+                    checkedKeys={checked}
+                    onCheck={(keys) => {
+                      setChecked(Array.isArray(keys) ? keys : keys.checked)
+                      setSourcesError(false)
                     }}
-                  >
-                    <Space orientation="vertical">
-                      {CHAMBERS.map((c) => (
-                        <Checkbox key={c} value={c}>
-                          {c}
-                        </Checkbox>
-                      ))}
-                    </Space>
-                  </Checkbox.Group>
+                  />
                 </div>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  Выбрано палат: {selected.length}
+                  Выбрано источников: {selectedSources.length}
                 </Typography.Text>
+              </Form.Item>
+
+              <Form.Item name="mode" label="Режим сбора">
+                <Radio.Group>
+                  <Space orientation="vertical">
+                    <Radio value="new">Только новые публикации</Radio>
+                    <Radio value="refresh">Обновить уже собранные</Radio>
+                  </Space>
+                </Radio.Group>
               </Form.Item>
 
               <Space size="large" wrap>
                 <Form.Item name="retries" label="Повторов при ошибке">
-                  <InputNumber min={0} max={5} disabled />
+                  <InputNumber min={0} max={5} />
                 </Form.Item>
                 <Form.Item name="timeoutSec" label="Таймаут запроса, с">
-                  <InputNumber min={5} max={120} disabled />
+                  <InputNumber min={5} max={120} />
                 </Form.Item>
               </Space>
+
+              <Form.Item name="classify" label="Классификация после сбора" valuePropName="checked">
+                <Switch checkedChildren="Да" unCheckedChildren="Нет" />
+              </Form.Item>
 
               <Space>
                 <Button
@@ -470,8 +470,8 @@ function ParserTab() {
             ) : (
               <Space orientation="vertical" style={{ width: '100%' }}>
                 <Progress percent={percent} status={running ? 'active' : undefined} />
-                <Table<ChamberRow>
-                  rowKey="chamber"
+                <Table<SourceRow>
+                  rowKey={(r) => r.source.id}
                   size="small"
                   columns={rowColumns}
                   dataSource={rows}

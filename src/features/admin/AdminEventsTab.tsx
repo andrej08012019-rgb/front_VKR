@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import {
+  Alert,
   Button,
   Card,
   Col,
@@ -21,28 +22,31 @@ import type { TableColumnsType } from 'antd'
 import { CheckOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
+import { ApiError } from '@/api/client'
 import {
-  CHAMBER_ROLES,
-  CHAMBERS,
-  EVENTS,
-  EVENT_KINDS,
-  KINDS,
-  MEMBERS,
-} from '@/features/events/mock'
-import type { ChamberEvent } from '@/features/events/types'
+  createEvent,
+  deleteEvent,
+  getAdminEvents,
+  updateEvent,
+  verifyEvent,
+} from '@/api/events'
+import type { EventInput } from '@/api/events'
+import { useApi } from '@/hooks/useApi'
+import { useDebounced } from '@/hooks/useDebounced'
+import { useDictionaries } from '@/features/dictionaries/DictionariesContext'
+import type { ChamberEvent, Dictionary } from '@/features/events/types'
 
-// В админке к мероприятию добавляется отметка о проверке сотрудником аппарата
-type AdminEvent = ChamberEvent & { verified: boolean }
+const PAGE_SIZE = 8
 
 interface FormValues {
   title: string
   summary?: string
   content?: string
-  chamber: string
-  member: string
-  kind: string
-  eventKind: string
-  chamberRole: string
+  chamber: number
+  members: number[]
+  kind?: number
+  eventKind?: number
+  chamberRole?: number
   date: Dayjs
   linkOs?: string
   linkVk?: string
@@ -50,39 +54,73 @@ interface FormValues {
 
 type StatusFilter = 'all' | 'verified' | 'pending'
 
-const toOptions = (names: string[]) => names.map((n) => ({ value: n, label: n }))
+const toOptions = (list: Dictionary[] | undefined) =>
+  (list ?? []).map((d) => ({ value: d.id, label: d.name }))
 
 function AdminEventsTab() {
-  const [events, setEvents] = useState<AdminEvent[]>(() =>
-    EVENTS.map((e, i) => ({ ...e, verified: i % 3 !== 0 })),
-  )
-  const [search, setSearch] = useState('')
-  const [status, setStatus] = useState<StatusFilter>('all')
-  const [editing, setEditing] = useState<AdminEvent | 'new' | null>(null)
+  const { data: dicts, loading: dictsLoading, nameOf } = useDictionaries()
   const [form] = Form.useForm<FormValues>()
 
-  const verifiedCount = events.filter((e) => e.verified).length
+  const [searchInput, setSearchInput] = useState('')
+  const search = useDebounced(searchInput, 300)
+  const [status, setStatus] = useState<StatusFilter>('all')
+  const [page, setPage] = useState(1)
+  const [editing, setEditing] = useState<ChamberEvent | 'new' | null>(null)
+  const [saving, setSaving] = useState(false)
 
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return events
-      .filter((e) => {
-        if (status === 'verified' && !e.verified) return false
-        if (status === 'pending' && e.verified) return false
-        if (q && !`${e.title} ${e.member}`.toLowerCase().includes(q)) return false
-        return true
-      })
-      .sort((a, b) => b.date.localeCompare(a.date))
-  }, [events, search, status])
+  const query = {
+    q: search.trim() || undefined,
+    verified: status === 'all' ? undefined : status === 'verified',
+    sort: 'date_desc' as const,
+    page,
+    pageSize: PAGE_SIZE,
+  }
+  const list = useApi(() => getAdminEvents(query), JSON.stringify(query))
+
+  // Счётчики в карточках берутся отдельным запросом без фильтров
+  const summary = useApi(() => getAdminEvents({ page: 1, pageSize: 1 }), 'admin-summary')
+  const total = summary.data?.total ?? 0
+  const verifiedCount = summary.data?.verified ?? 0
+
+  const reloadAll = () => {
+    list.reload()
+    summary.reload()
+  }
+
+  const fail = (e: unknown, fallback: string) =>
+    message.error(e instanceof Error ? e.message : fallback)
+
+  const handleVerify = async (id: number) => {
+    try {
+      await verifyEvent(id)
+      message.success('Отмечено как проверенное')
+      reloadAll()
+    } catch (e) {
+      fail(e, 'Не удалось отметить мероприятие')
+    }
+  }
+
+  const handleDelete = async (id: number) => {
+    try {
+      await deleteEvent(id)
+      message.success('Мероприятие удалено')
+      // Если удалили последнюю запись на странице, возвращаемся на предыдущую
+      if (list.data && list.data.items.length === 1 && page > 1) setPage(page - 1)
+      reloadAll()
+    } catch (e) {
+      fail(e, 'Не удалось удалить мероприятие')
+    }
+  }
 
   const save = async () => {
     const v = await form.validateFields()
-    const data = {
+    const input: EventInput = {
       title: v.title,
       summary: v.summary ?? '',
       content: v.content ?? '',
       chamber: v.chamber,
-      member: v.member,
+      members: v.members,
+      // Если не выбраны, бэкенд ставит «Не определено»
       kind: v.kind,
       eventKind: v.eventKind,
       chamberRole: v.chamberRole,
@@ -90,20 +128,32 @@ function AdminEventsTab() {
       linkOs: v.linkOs ?? '',
       linkVk: v.linkVk ?? '',
     }
-    if (editing === 'new') {
-      setEvents((prev) => [
-        { ...data, id: Math.max(0, ...prev.map((e) => e.id)) + 1, verified: false },
-        ...prev,
-      ])
-      message.success('Мероприятие добавлено')
-    } else if (editing) {
-      setEvents((prev) => prev.map((e) => (e.id === editing.id ? { ...e, ...data } : e)))
-      message.success('Изменения сохранены')
+
+    setSaving(true)
+    try {
+      if (editing === 'new') {
+        await createEvent(input)
+        message.success('Мероприятие добавлено')
+      } else if (editing) {
+        await updateEvent(editing.id, input)
+        message.success('Изменения сохранены')
+      }
+      setEditing(null)
+      reloadAll()
+    } catch (e) {
+      // Ошибки валидации сервера показываем у полей формы
+      if (e instanceof ApiError && e.fields) {
+        form.setFields(
+          Object.entries(e.fields).map(([name, msg]) => ({ name: name as keyof FormValues, errors: [msg] })),
+        )
+      }
+      fail(e, 'Не удалось сохранить мероприятие')
+    } finally {
+      setSaving(false)
     }
-    setEditing(null)
   }
 
-  const columns: TableColumnsType<AdminEvent> = [
+  const columns: TableColumnsType<ChamberEvent> = [
     { title: 'Название', dataIndex: 'title', width: 220, ellipsis: true },
     {
       title: 'Дата',
@@ -111,10 +161,27 @@ function AdminEventsTab() {
       width: 110,
       render: (d: string) => dayjs(d).format('DD.MM.YYYY'),
     },
-    { title: 'Член палаты', dataIndex: 'member', width: 200, ellipsis: true },
-    { title: 'Вид', dataIndex: 'kind', width: 160, render: (v: string) => <Tag color="geekblue">{v}</Tag> },
-    { title: 'Тип', dataIndex: 'eventKind', width: 140, render: (v: string) => <Tag color="blue">{v}</Tag> },
-    { title: 'Роль', dataIndex: 'chamberRole', width: 130 },
+    { title: 'Палата', dataIndex: 'chamber', width: 220, ellipsis: true, render: (id: number) => nameOf('chambers', id) },
+    {
+      title: 'Члены палаты',
+      dataIndex: 'members',
+      width: 200,
+      ellipsis: true,
+      render: (ids: number[]) => ids.map((id) => nameOf('members', id)).join(', ') || '—',
+    },
+    {
+      title: 'Вид',
+      dataIndex: 'kind',
+      width: 160,
+      render: (id: number) => <Tag color="geekblue">{nameOf('kinds', id)}</Tag>,
+    },
+    {
+      title: 'Тип',
+      dataIndex: 'eventKind',
+      width: 140,
+      render: (id: number) => <Tag color="blue">{nameOf('eventKinds', id)}</Tag>,
+    },
+    { title: 'Роль', dataIndex: 'chamberRole', width: 130, render: (id: number) => nameOf('chamberRoles', id) },
     {
       title: 'Статус',
       dataIndex: 'verified',
@@ -131,15 +198,7 @@ function AdminEventsTab() {
         <Space>
           {!record.verified && (
             <Tooltip title="Отметить как проверенное">
-              <Button
-                size="small"
-                icon={<CheckOutlined />}
-                onClick={() =>
-                  setEvents((prev) =>
-                    prev.map((e) => (e.id === record.id ? { ...e, verified: true } : e)),
-                  )
-                }
-              />
+              <Button size="small" icon={<CheckOutlined />} onClick={() => handleVerify(record.id)} />
             </Tooltip>
           )}
           <Tooltip title="Изменить">
@@ -149,7 +208,7 @@ function AdminEventsTab() {
             title="Удалить мероприятие?"
             okText="Удалить"
             cancelText="Отмена"
-            onConfirm={() => setEvents((prev) => prev.filter((e) => e.id !== record.id))}
+            onConfirm={() => handleDelete(record.id)}
           >
             <Button size="small" danger icon={<DeleteOutlined />} />
           </Popconfirm>
@@ -161,29 +220,28 @@ function AdminEventsTab() {
   const initialValues: Partial<FormValues> =
     editing && editing !== 'new'
       ? { ...editing, date: dayjs(editing.date) }
-      : {
-          kind: 'Не определено',
-          eventKind: 'Не определено',
-          chamberRole: 'Не определено',
-          date: dayjs(),
-        }
+      : { members: [], date: dayjs() }
 
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={8}>
           <Card>
-            <Statistic title="Всего записей" value={events.length} />
+            <Statistic title="Всего записей" value={total} loading={summary.loading && !summary.data} />
           </Card>
         </Col>
         <Col xs={24} sm={8}>
           <Card>
-            <Statistic title="Ждут проверки" value={events.length - verifiedCount} />
+            <Statistic
+              title="Ждут проверки"
+              value={total - verifiedCount}
+              loading={summary.loading && !summary.data}
+            />
           </Card>
         </Col>
         <Col xs={24} sm={8}>
           <Card>
-            <Statistic title="Проверено" value={verifiedCount} />
+            <Statistic title="Проверено" value={verifiedCount} loading={summary.loading && !summary.data} />
           </Card>
         </Col>
       </Row>
@@ -192,15 +250,21 @@ function AdminEventsTab() {
         <Space wrap>
           <Input.Search
             allowClear
-            placeholder="Поиск по названию и члену палаты"
-            style={{ width: 320 }}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Поиск по названию, тексту и члену палаты"
+            style={{ width: 340 }}
+            value={searchInput}
+            onChange={(e) => {
+              setSearchInput(e.target.value)
+              setPage(1)
+            }}
           />
           <Select<StatusFilter>
             value={status}
             style={{ width: 180 }}
-            onChange={setStatus}
+            onChange={(value) => {
+              setStatus(value)
+              setPage(1)
+            }}
             options={[
               { value: 'all', label: 'Все статусы' },
               { value: 'pending', label: 'Ждут проверки' },
@@ -213,15 +277,36 @@ function AdminEventsTab() {
         </Button>
       </Space>
 
-      <Table<AdminEvent>
+      {list.error && (
+        <Alert
+          type="error"
+          showIcon
+          title="Не удалось загрузить мероприятия"
+          description={list.error}
+          action={
+            <Button size="small" onClick={list.reload}>
+              Повторить
+            </Button>
+          }
+        />
+      )}
+
+      <Table<ChamberEvent>
         rowKey="id"
         size="middle"
         bordered
+        loading={list.loading}
         style={{ background: '#fff' }}
         columns={columns}
-        dataSource={rows}
-        pagination={{ pageSize: 8, showSizeChanger: false }}
-        scroll={{ x: 1100 }}
+        dataSource={list.data?.items ?? []}
+        pagination={{
+          current: page,
+          pageSize: PAGE_SIZE,
+          total: list.data?.total ?? 0,
+          showSizeChanger: false,
+          onChange: setPage,
+        }}
+        scroll={{ x: 1300 }}
       />
 
       <Modal
@@ -229,6 +314,7 @@ function AdminEventsTab() {
         open={editing !== null}
         okText="Сохранить"
         cancelText="Отмена"
+        confirmLoading={saving}
         width={640}
         destroyOnHidden
         onOk={save}
@@ -246,27 +332,55 @@ function AdminEventsTab() {
             </Col>
             <Col span={12}>
               <Form.Item name="chamber" label="Палата" rules={[{ required: true, message: 'Выберите палату' }]}>
-                <Select options={toOptions(CHAMBERS)} />
+                <Select
+                  showSearch={{ optionFilterProp: 'label' }}
+                  loading={dictsLoading}
+                  options={toOptions(dicts?.chambers)}
+                />
               </Form.Item>
             </Col>
-            <Col span={12}>
-              <Form.Item name="member" label="Член палаты" rules={[{ required: true, message: 'Выберите члена палаты' }]}>
-                <Select showSearch options={toOptions(MEMBERS)} />
-              </Form.Item>
-            </Col>
+          </Row>
+          <Form.Item
+            name="members"
+            label="Члены палаты"
+            rules={[{ required: true, message: 'Выберите хотя бы одного члена палаты' }]}
+          >
+            <Select
+              mode="multiple"
+              showSearch={{ optionFilterProp: 'label' }}
+              loading={dictsLoading}
+              options={toOptions(dicts?.members)}
+            />
+          </Form.Item>
+          <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="chamberRole" label="Роль в палате">
-                <Select options={toOptions(CHAMBER_ROLES.map((r) => r.name))} />
+                <Select
+                  allowClear
+                  placeholder="Не определено"
+                  loading={dictsLoading}
+                  options={toOptions(dicts?.chamberRoles)}
+                />
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="kind" label="Вид активности">
-                <Select options={toOptions(KINDS.map((k) => k.name))} />
+                <Select
+                  allowClear
+                  placeholder="Не определено"
+                  loading={dictsLoading}
+                  options={toOptions(dicts?.kinds)}
+                />
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="eventKind" label="Тип мероприятия">
-                <Select options={toOptions(EVENT_KINDS.map((k) => k.name))} />
+                <Select
+                  allowClear
+                  placeholder="Не определено"
+                  loading={dictsLoading}
+                  options={toOptions(dicts?.eventKinds)}
+                />
               </Form.Item>
             </Col>
           </Row>

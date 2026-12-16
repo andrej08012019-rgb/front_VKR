@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { Button, Card, Form, Select } from 'antd'
 import dayjs from 'dayjs'
-import { CHAMBERS } from '@/features/events/mock'
+import { useDictionaries } from '@/features/dictionaries/DictionariesContext'
 import type { ReportParams } from './types'
 
 const currentYear = dayjs().year()
@@ -23,12 +23,13 @@ const quarterOptions = [
   { value: 4, label: 'IV квартал (окт – дек)' },
 ]
 
-const chamberOptions = CHAMBERS.map((c) => ({ value: c, label: c }))
-
 function ReportForm() {
   const [form] = Form.useForm<ReportParams>()
   const type = Form.useWatch('type', form)
   const navigate = useNavigate()
+  const { data: dicts, loading: dictsLoading } = useDictionaries()
+  // Палата в отчёте передаётся названием: оно подставляется в шаблон
+  const chamberOptions = (dicts?.chambers ?? []).map((c) => ({ value: c.name, label: c.name }))
 
   const handleFinish = (values: ReportParams) => {
     navigate('/report/preview', { state: values })
@@ -57,7 +58,12 @@ function ReportForm() {
             preserve={false}
             rules={[{ required: true, message: 'Выберите палату' }]}
           >
-            <Select options={chamberOptions} placeholder="Выберите палату" />
+            <Select
+              showSearch={{ optionFilterProp: 'label' }}
+              loading={dictsLoading}
+              options={chamberOptions}
+              placeholder="Выберите палату"
+            />
           </Form.Item>
         )}
 

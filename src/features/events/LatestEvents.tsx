@@ -1,16 +1,21 @@
 import { Link } from 'react-router-dom'
-import { Card, List, Tag, Typography } from 'antd'
+import { Alert, Card, List, Tag, Typography } from 'antd'
 import dayjs from 'dayjs'
+import { getLatestEvents } from '@/api/events'
+import { useApi } from '@/hooks/useApi'
+import { useDictionaries } from '@/features/dictionaries/DictionariesContext'
 import { BLUE } from '@/theme'
-import { EVENTS } from './mock'
-
-const latest = [...EVENTS].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5)
 
 function LatestEvents() {
+  const { nameOf } = useDictionaries()
+  const { data, loading, error } = useApi(() => getLatestEvents(5), 'latest-events')
+
   return (
     <Card title="Последние мероприятия" extra={<Link to="/events">Все мероприятия →</Link>}>
+      {error && <Alert type="error" showIcon title="Не удалось загрузить мероприятия" description={error} />}
       <List
-        dataSource={latest}
+        loading={loading}
+        dataSource={data ?? []}
         renderItem={(event) => {
           const d = dayjs(event.date)
           return (
@@ -20,9 +25,8 @@ function LatestEvents() {
                   width: 56,
                   padding: '6px 0',
                   textAlign: 'center',
-                  borderRadius: 2,
-                  border: '1px solid #d6e0ec',
-                  background: '#eef2f6',
+                  borderRadius: 6,
+                  background: '#eaf0f7',
                   color: BLUE,
                   lineHeight: 1.2,
                   flexShrink: 0,
@@ -34,8 +38,8 @@ function LatestEvents() {
               <div>
                 <Typography.Text strong>{event.title}</Typography.Text>
                 <div style={{ marginTop: 4 }}>
-                  <Tag color="blue">{event.eventKind}</Tag>
-                  <Tag>{event.chamber}</Tag>
+                  <Tag color="blue">{nameOf('eventKinds', event.eventKind)}</Tag>
+                  <Tag>{nameOf('chambers', event.chamber)}</Tag>
                 </div>
               </div>
             </List.Item>
