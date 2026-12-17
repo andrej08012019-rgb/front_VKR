@@ -79,7 +79,7 @@ export const getLatestEvents = async (limit = 5) => {
 }
 
 export const getAdminEvents = async (query: EventQuery) =>
-  normalizePage(await request<RawPage>('/api/admin/events', { query: { ...query } }))
+  normalizePage(await request<RawPage>('/api/events', { query: { ...query } }))
 
 export const createEvent = async (input: EventInput) =>
   normalize(await request<RawEvent>('/api/admin/events', { method: 'POST', body: toPayload(input) }))
