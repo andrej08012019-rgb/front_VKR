@@ -9,7 +9,7 @@ import type { ReportParams } from './types'
 function describe(p: ReportParams) {
   return p.type === 'annual'
     ? `Годовой отчёт, ${p.year} год`
-    : `${p.chamber}, ${p.quarter} квартал ${p.year} года`
+    : `${p.chamberName}, ${p.quarter} квартал ${p.year} года`
 }
 
 type Status = 'loading' | 'ready' | 'error'

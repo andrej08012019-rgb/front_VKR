@@ -20,10 +20,10 @@ const LEVEL_VIEW: Record<LogLevel, { color: string; label: string }> = {
   error: { color: 'error', label: 'Ошибка' },
 }
 
-type LevelFilter = 'all' | 'success' | 'warning' | 'error'
+type LevelFilter = 'all' | 'info' | 'success' | 'warning' | 'error'
 
-const columns: TableColumnsType<LogEntry> = [
-  { title: 'Время', dataIndex: 'time', width: 90 },
+const baseColumns: TableColumnsType<LogEntry> = [
+  { title: 'Время', dataIndex: 'time', width: 150 },
   {
     title: 'Уровень',
     dataIndex: 'level',
@@ -46,7 +46,16 @@ function downloadLog(entries: LogEntry[]) {
   URL.revokeObjectURL(url)
 }
 
-function RunLog({ entries, height = 320 }: { entries: LogEntry[]; height?: number }) {
+function RunLog({
+  entries,
+  height = 320,
+  showSource = true,
+}: {
+  entries: LogEntry[]
+  height?: number
+  showSource?: boolean
+}) {
+  const columns = showSource ? baseColumns : baseColumns.filter((c) => 'dataIndex' in c && c.dataIndex !== 'source')
   const [level, setLevel] = useState<LevelFilter>('all')
   const [search, setSearch] = useState('')
 
@@ -70,7 +79,10 @@ function RunLog({ entries, height = 320 }: { entries: LogEntry[]; height?: numbe
             onChange={setLevel}
             options={[
               { value: 'all', label: 'Все' },
-              { value: 'success', label: `Успешно (${count('success')})` },
+              { value: 'info', label: `Инфо (${count('info')})` },
+              ...(count('success') > 0
+                ? [{ value: 'success' as const, label: `Успешно (${count('success')})` }]
+                : []),
               { value: 'warning', label: `Предупреждения (${count('warning')})` },
               { value: 'error', label: `Ошибки (${count('error')})` },
             ]}

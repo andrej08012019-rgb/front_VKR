@@ -3,6 +3,8 @@ import { Button, Card, Form, Select } from 'antd'
 import dayjs from 'dayjs'
 import { useDictionaries } from '@/features/dictionaries/DictionariesContext'
 import type { ReportParams } from './types'
+import { message } from 'antd'
+import { createReport } from '@/api/reports'
 
 const currentYear = dayjs().year()
 
@@ -29,11 +31,42 @@ function ReportForm() {
   const navigate = useNavigate()
   const { data: dicts, loading: dictsLoading } = useDictionaries()
   // Палата в отчёте передаётся названием: оно подставляется в шаблон
-  const chamberOptions = (dicts?.chambers ?? []).map((c) => ({ value: c.name, label: c.name }))
+  const chamberOptions = (dicts?.chambers ?? []).map((c) => ({
+  value: c.id,
+  label: c.name,
+}))
 
-  const handleFinish = (values: ReportParams) => {
-    navigate('/report/preview', { state: values })
+  const handleFinish = async (values: ReportParams) => {
+  if (values.type === 'quarterly') {
+    try {
+      const report = await createReport({
+        type: 1,
+        chamber: values.chamber!,
+        year: values.year,
+        quarter: values.quarter! - 1,
+      })
+
+      navigate('/report/preview', {
+  state: {
+    ...values,
+    chamberName: dicts?.chambers.find(
+      (c) => c.id === values.chamber
+    )?.name ?? '',
+    report,
+  },
+})
+    } catch (error) {
+      console.error('Ошибка формирования отчёта:', error)
+      message.error('Не удалось получить данные отчёта')
+    }
+
+    return
   }
+
+  // Годовой отчёт пока не отправляем:
+  // соответствующий тип и логика на бэкенде ещё не подтверждены.
+  navigate('/report/preview', { state: values })
+}
 
   return (
     <Card style={{ maxWidth: 520 }}>

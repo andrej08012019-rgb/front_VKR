@@ -69,8 +69,14 @@ const toPayload = (input: EventInput) => ({ ...input })
 export const getEvents = async (query: EventQuery) =>
   normalizePage(await request<RawPage>('/api/events', { query: { ...query } }))
 
-export const getLatestEvents = async (limit = 5) =>
-  (await request<RawEvent[]>('/api/events/latest', { query: { limit } })).map(normalize)
+export const getLatestEvents = async (limit = 5) => {
+  const response = await request<RawPage>(
+    '/api/events/latest',
+    { query: { limit } }
+  )
+
+  return response.items.map(normalize)
+}
 
 export const getAdminEvents = async (query: EventQuery) =>
   normalizePage(await request<RawPage>('/api/admin/events', { query: { ...query } }))
